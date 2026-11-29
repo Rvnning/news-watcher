@@ -629,11 +629,11 @@ _PROMO_INCIDENT = re.compile(r"사고|사망|부상|화재|압사|붕괴|중상|
 # Quoted blame, a rebuttal, or a demand for an apology. Not the rally itself.
 _SQUABBLE = re.compile(
     r"맹비난|정면\s*반박|반박|헛소리|제정신|후안무치|염치|맞불|직격|"
-    r"사과해야|사과하라|사과\s*[·ㆍ]|사죄|망가져|치가\s*떨|다시해야|비난")
+    r"사과해야|사과하라|사과\s*[·ㆍ]|사죄|망가져|치가\s*떨|다시해야|비난|뻔뻔|불만|비겁")
 _QUOTE_MARK = re.compile(r"[\"“”‘']")
 # A column shape: a series mark, a weekly bracket, a forecast label, a streak stat.
 _COLUMN_WRAP = re.compile(
-    r"[①②③④⑤⑥⑦⑧⑨⑩]|\[이번\s*주|\[오늘의|\bForecast\b|\bWeekly Report\b|Straight Days|희비|"
+    r"[①②③④⑤⑥⑦⑧⑨⑩]|\[이번\s*주|\[오늘의|위클리|\bForecast\b|\bWeekly Report\b|Straight Days|희비|"
     r"\bfor \d+ Years\b|\b[Pp]unishes\b|\blame duck\b|Straight Weeks|Volatile\s+\S+\s+Week|"
     r"\bWhat Happens\b|\bhints?\b|\bplan to\b|\bkidding\b|\bdefiant\b|\bReflects on\b|\bclouds\b",
     re.I)
@@ -681,6 +681,9 @@ def _rally_event(title):
         return False
     if re.search(r"시위", title or "") and not re.search(r"집회", title or "") and re.search(
             r"상장|개발중단", title or ""):
+        return False
+    # 장외집회 is the event the desk held. A later stop, without 장외, is the tour.
+    if re.search(r"집회", title or "") and not re.search(r"장외|촛불", title or ""):
         return False
     return bool(_RALLY.search(title or "")) and not _party_talk(title)
 
@@ -730,6 +733,12 @@ def _market_print(title):
         return False
     if re.search(r"개장|장초반|장 초반|장중", title or ""):
         return True
+    # A small open print is the tick. A 5% open is the session.
+    if (re.search(r"출발", title or "") and re.search(r"코스피|코스닥", title or "")
+            and not re.search(r"마감", title or "")):
+        m = re.search(r"(\d+(?:\.\d+)?)\s*%", title or "")
+        if m and float(m.group(1)) < 5:
+            return True
     # "5,450선 출발" is the open print. "혼조 출발…기술주 반등" is the session itself.
     if re.search(r"선\s*출발", title or "") and re.search(r"코스피|코스닥|나스닥", title or ""):
         return True
@@ -744,7 +753,12 @@ def _market_print(title):
             and not re.search(r"상장|발행|제재|해킹", title or "")):
         return True
     # A reclaim or a one-hour bounce is a tick. The break through a level is the move.
-    if re.search(r"재탈환|일시\s*회복|코인시세|대비\s*반등", title or "") and not re.search(r"무너|하회|붕괴", title or ""):
+    if re.search(r"재탈환|일시\s*회복|일시\s*반납|코인시세|대비\s*반등", title or "") and not re.search(r"무너|하회|붕괴", title or ""):
+        return True
+    # Nearing a coin level is the tick. Crossing it (하회, 붕괴) is the move.
+    if (re.search(r"비트코인|Bitcoin|\bBTC\b", title or "", re.I)
+            and re.search(r"근접", title or "")
+            and not re.search(r"하회|붕괴|무너|Below", title or "", re.I)):
         return True
     if re.search(r"국채|국고채", title or "") and re.search(r"금리", title or "") and not re.search(r"인상|인하|동결", title or ""):
         return True
@@ -896,6 +910,23 @@ def _pitch_or_forecast(title):
     if re.search(r"논의", title or "") and re.search(r"협력", title or "") and not re.search(
             r"합의|타결|통과|제재|결렬", title or ""):
         return True
+    # A battle metaphor is the column. The order itself names the post.
+    if re.search(r"전면전", title or "") and not re.search(r"전권|위원장|임명|지시", title or ""):
+        return True
+    # A whale tally or a new retail desk is a product note, not a break.
+    if re.search(r"고래|Whales?", title or "", re.I) and re.search(
+            r"매집|Accumulat|pile into|샀", title or "", re.I):
+        return True
+    if re.search(r"\bHold\b", title or "") and re.search(r"\bDefend\b", title or "") and re.search(
+            r"\bBTC\b|Bitcoin", title or ""):
+        return True
+    if re.search(r"\bOpens?\b", title or "", re.I) and re.search(r"Bitcoin Trading", title or "", re.I):
+        return True
+    if re.search(r"팔고", title or "") and re.search(r"매수", title or ""):
+        return True
+    if re.search(r"논의", title or "") and re.search(r"인력|총력", title or "") and not re.search(
+            r"합의|타결|통과|제재", title or ""):
+        return True
     return False
 
 
@@ -943,6 +974,27 @@ def _outlook_question(title):
     if re.search(r"\bprojects?\b", title, re.I) and re.search(r"\bprice\b", title, re.I):
         return True
     if re.search(r"\bWeekly\s*:", title):
+        return True
+    # An explainer asks why a move happened. The move itself does not.
+    if re.search(r"\bWhy\b.{0,80}\b(?:Breaking|Could)\b", title, re.I):
+        return True
+    if re.search(r"베팅", title or "") and not re.search(r"마감|해킹|통과|승인", title or ""):
+        return True
+    if re.search(r"가려진|단기\s*조정|골든크로스|데드크로스", title or ""):
+        return True
+    if re.search(r"이유", title or "") and re.search(r"구조|배경|해설|분석|늘어", title or ""):
+        return True
+    # A wager on the next print, with no break in the headline, is the column.
+    if re.search(r"\bBets\b", title or "") and not re.search(
+            r"\b(?:Below|Drops?|Wiping|Crash)\b|하회|붕괴|무너", title or "", re.I):
+        return True
+    # A roundup that only says what to watch. A close, a crash, or an order stays.
+    if (re.search(r"증시", title or "") and re.search(r"강세|주목", title or "")
+            and re.search(r"주목", title or "")
+            and not re.search(r"마감|급락|폭락|붕괴|통과|지시", title or "")):
+        return True
+    if re.search(r"신호|조짐", title or "") and re.search(r"약세|냉각|가격", title or "") and not re.search(
+            r"해킹|마감|하회|붕괴|사고|무너", title or ""):
         return True
     return False
 
@@ -1025,8 +1077,16 @@ def soft_noise(title):
         return True
     if re.search(r"시위", title) and not re.search(r"집회", title) and re.search(r"상장|개발중단", title):
         return True
-    if re.search(r"전통시장|골목시장|시장\s*방문|시장을?\s*찾은", title) and re.search(r"대통령|장관", title):
-        if not re.search(r"데이터\s*센터|해킹|화재|사망", title):
+    if re.search(r"전통시장|골목시장|수산시장|건어물시장|민생|물가|분원", title) and re.search(
+            r"방문|찾아|찾은", title) and re.search(r"대통령|장관", title):
+        if not re.search(r"데이터\s*센터|해킹|화재|사망|착공", title):
+            return True
+    if re.search(r"시장", title) and re.search(r"방문|찾아|찾은", title) and re.search(r"대통령|장관", title):
+        if not re.search(r"데이터\s*센터|자본시장|해킹|화재|사망|착공|전권", title):
+            return True
+    # A photo stop or a branch lab. The groundbreaking is the event.
+    if re.search(r"대통령", title) and re.search(r"기념\s*촬영|현장\s*방문|연구소", title):
+        if not re.search(r"데이터\s*센터|착공|해킹|화재|사망|전권|지시", title):
             return True
     if re.search(r"현장\s*점검", title) and not re.search(r"데이터\s*센터|해킹|사고|화재|보안", title):
         return True
@@ -1040,6 +1100,33 @@ def soft_noise(title):
     if re.search(r"\bundervalued\b|\bovervalued\b|\blive updates\b|\bInstitutional\s*:", title, re.I):
         return True
     if re.search(r"^\[[^\]]*(?:위기|칼럼|전망)[^\]]*\]", title):
+        return True
+    if re.search(r"유감", title):
+        return True
+    # A quoted reaction. A strike or a rally that is actually held stays.
+    if re.search(r"반발", title) and not re.search(r"파업|점거|연행|체포", title):
+        return True
+    # An outdoor rally the desk already treats as the event says 장외집회.
+    # A stop on the tour, and a candle protest, are not that tape.
+    if re.search(r"집회", title) and not re.search(r"장외|촛불", title):
+        return True
+    if re.search(r"개발\s*속도", title) and not re.search(r"해킹|중단|사고|승인", title):
+        return True
+    if re.search(r"\bsays\s*$", title or "", re.I):
+        return True
+    # "The next story is X" is the column. The breach it mentions is not.
+    if re.search(r"다음\s*서사", title or ""):
+        return True
+    # A feature, a daily wrap, or a letter. The decision those pieces discuss is not.
+    if re.search(r"\b(?:Quarterly Letter|Market Today|Price Data)\b|^Behind\b|\bDetail\b", title, re.I):
+        return True
+    if re.search(r"경고음", title):
+        return True
+    # "랠리가 끝났다" is the recap. An index print that mentions the rally is the move.
+    if re.search(r"효과.{0,20}증발", title or ""):
+        return True
+    if re.search(r"랠리.{0,24}(?:끝|증발)", title or "") and not re.search(
+        r"반도체지수|필라델피아", title or ""):
         return True
     # Cheering a decision already reported is the reaction, not a second event.
     if re.search(r"환호", title):
@@ -1130,6 +1217,15 @@ def stress_tag(title):
             r"마감|종가|하락|급락|혼조|↓", title) and not re.search(r"개장|출발|장중", title):
         if not (re.search(r"반등|↑|저가\s*매수", title) and not re.search(r"↓|하락|급락", title)):
             return "us-close"
+    # Chips found in a datacenter, including the affair wording of the same find.
+    if (re.search(r"엔비디아|Nvidia|AI\s*칩|AI칩", title)
+            and re.search(r"데이터\s*센터|반입", title)
+            and re.search(r"발견|설치|연결|확인", title)):
+        return "chip-find"
+    # One lawsuit. The countersuit and the "they stole it" retelling are the same filing.
+    if (re.search(r"오픈AI|OpenAI", title, re.I) and re.search(r"애플|Apple", title)
+            and re.search(r"소송|맞소|반소", title)):
+        return "oa-apple"
     # The affair allegation and the later "who is she" follow-ups.
     if (re.search(r"젠슨|Huang|Jensen|앨리스", title)
             and re.search(r"불륜|간첩|국가안전부|spy", title, re.I)):
@@ -1144,9 +1240,11 @@ def stress_tag(title):
     if re.search(r"대통령", title) and re.search(r"거래소|자본시장|불공정", title):
         return "pres-mkt"
     # The closing print only. Opens and midday ticks are not this tape.
+    # A crash that also prints the close is the crash, not a second session.
     if (re.search(r"코스피|코스닥", title)
             and re.search(r"마감|턱걸이", title)
-            and not re.search(r"개장|장초반|장중", title)):
+            and not re.search(r"개장|장초반|장중", title)
+            and not re.search(r"급락|폭락|붕괴", title)):
         return "kr-close"
     # One slide. A seizure is a different act. An ETF outflow is tagged earlier.
     # The slide has to be the coin's, not a stock that mentions Bitcoin later.
@@ -1184,7 +1282,7 @@ def stress_tag(title):
                 return "btc-cheer"
             if down:
                 return "mkt-fade"
-        elif re.search(r"나스닥|닛케이|증시", title):
+        elif re.search(r"나스닥|닛케이|증시|반도체지수|필라델피아", title):
             if up and not down:
                 return "mkt-cheer"
             if down:
@@ -1232,6 +1330,22 @@ def stress_tag(title):
     if re.search(r"코스피|코스닥", title) and re.search(r"5,?000|5천(?:피|선)|오천피", title) and re.search(
             r"붕괴|깨|무너|턱걸이|와르르|검은|급락|폭락|투매", title):
         return "kr-selloff"
+    # One groundbreaking. The president's attendance and the "first shovel" are the same start.
+    if re.search(r"착공|첫\s*삽", title) and re.search(r"데이터\s*센터|AIDC|AI데이터", title):
+        return "groundbreak"
+    # Investors lighting candles over the same crash.
+    if re.search(r"촛불", title) and re.search(r"증시|코스피|개미|투자자", title):
+        return "candle-mkt"
+    # One party rally tour. A candle protest is tagged above and stays apart.
+    if re.search(r"장외\s*집회", title):
+        return "party-rally"
+    # The order to give one person the market brief. A later metaphor does not retitle it.
+    if re.search(r"자본시장", title) and re.search(r"위원장|전권|직접\s*보고|직접보고", title):
+        return "mkt-chair"
+    # Withdrawals coming back after a breach. A column that mentions the hack is not this tape.
+    if (re.search(r"입출금|Withdrawals?", title, re.I)
+            and re.search(r"재개|복구|Restores?|재오픈|Reopens?", title, re.I)):
+        return "withdraw-back"
     return None
 
 
@@ -1428,8 +1542,10 @@ def find_cluster(recent, lang, toks, topic, salient, content=None, grams=None, e
         soft_mismatch = incoming_soft != stored_soft
         same_topic = rtopic == topic
         # 보상 / 사망 / 피소 / ETF flows are a different development in either direction.
+        # The countersuit's "theft" is the claim in the filing, not a second breach.
         if (salient ^ rsal) & new_facts:
-            continue
+            if stress_tag(title) != "oa-apple" or stress_tag(rtitle) != "oa-apple":
+                continue
         # A Trump reaction ("모른다", "주시") is not the hack headline.
         # 이재명 / 대통령 are spelled too many ways to use the same gate.
         if (salient ^ rsal) & {"trump"}:

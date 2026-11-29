@@ -1305,6 +1305,139 @@ def test_nov26_calendar_stays_under_scout_and_true_stories_stay():
     con.close()
 
 
+NOV28_TRUE = [
+    ("politics", "이 대통령 \"자본시장대전환위원장에 전권…직접보고 지시\""),
+    ("politics", "[속보] 이재명 대통령, 정부 메가프로젝트 동해 AIDC 착공식 참석"),
+    ("markets", "[속보]뉴욕증시, 기술주 강세에 상승 마감…다우, 4년 만 최고 주간상승률"),
+    ("ai_tech", "`젠슨 황 불륜상대` 연계 中 데이터센터서 엔비디아 AI칩 발견"),
+    ("ai_tech", "오픈AI, 애플에 맞소송…AI 기기 시장 주도권 싸움에 삼성전자 수혜 기대"),
+    ("crypto", "Binance Restores Crypto Withdrawals a Month After $6.3 Billion Breach as Bitcoin Slides to $59K"),
+    ("markets", "[속보] ‘증시 폭락’에 투자자들 촛불 들었다…“정상화 대책 마련해야”"),
+    ("ai_tech", "OpenAI Reveals they solved VP ≠ VNP before Anthropic"),
+    ("crypto", "Institutional Bitcoin ETP Holdings Hit Record $29.8B as Saylor Sees a New Role for BTC"),
+    ("ai_tech", "[속보] 필라델피아 반도체지수 7.8%↓…'젠슨황 복귀' 랠리 하루 만에 꺾여"),
+    ("politics", "李대통령, 5·18 진압경찰 등 포상취소에 \"당연…역사교정 계속\""),
+    ("markets", "[속보] 앤트로픽 6.54% 급락…상장 4거래일 만에 공모가 하회"),
+    ("markets", "美 연은 3분의 2, 10월 회의서 금리 인상 지지"),
+    ("markets", "한국은행 집계 가계대출 금리 5% 돌파…주담대 14년만 최고치"),
+    ("markets", "[속보] 美, 한국 등 14개 경제주체에 ‘과잉생산 관세’ 예고"),
+    ("crypto", "CFTC, 파생상품 거래소 준비금으로ㅈ암호화폐 인정…비트코인(BTC)·스테이블코인 포함"),
+    ("politics", "Trump says pardon for Nvidia boss Huang ‘always an option’ after accusations of breaking export laws"),
+]
+
+
+def test_nov28_columns_and_visits_stay_under_scout():
+    """2026-11-28. Explainers, visits, and holding notes stay under 8.
+
+    A groundbreaking, a chip find, and a candle protest each stay one line.
+    """
+    assert len(NOV28_TRUE) == 17
+
+    def scout(title, topic, cluster_n=4):
+        got, kw = watcher.classify(title, topic)
+        row = {"title": title, "source": "T", "topic": got, "published": watcher.now().isoformat()}
+        return watcher.score_item(row, 2.0, kw, None, cluster_n)[0]
+
+    for topic, title in NOV28_TRUE:
+        assert not watcher.soft_noise(title), title
+        assert not watcher.noise_title(title), title
+        got, kw = watcher.classify(title, topic)
+        assert watcher.passes_relevance(got, kw, title), (title, got, kw)
+        assert scout(title, topic) >= 8, (title, scout(title, topic))
+
+    noise = [
+        "이재명 대통령, 판 직접 바꾼다.. 자본시장 개혁 전면전 돌입 > 뉴스",
+        "이재명 대통령, 강릉 주문진시장 찾아 민생물가 점검",
+        "[속보] KIST 강릉 분원 찾은 이재명 대통령...예산 반영 약속",
+        "삼성전자 46조 온양 HBM 공장 착공에 TSMC 일감 늘어나는 이유…AI 칩 분업 구조",
+        "Why Bitcoin's Dominance Over Crypto Could Finally Be Breaking: Helius CEO",
+        "Behind Binance Hack, a Reckoning Over Who Controls Crypto",
+        "Coinbase Behind Sharp Drop in Bitcoin Apparent Demand: The 680,000 BTC Detail",
+        "Agent plagues may hack bitcoin, Situational Awareness Quarterly Letter writes",
+        "Bitcoin Whales Accumulate $7.4 Billion in BTC, Breaking a Nine-Year Pattern",
+        "MicroStrategy and Strive Hold 894,700 BTC, Defend Bitcoin as Savings Asset",
+        "Russia's VTB Opens Bitcoin Trading After Crypto Test Rules",
+        "정점식 \"李대통령, 임명이 최악…가장 뻔뻔\"",
+        "선거 참패에도 관세 휘두르는 트럼프…여당서도 불만 고개",
+        "부산변호사회 \"조작 기소 특검법·대법원장 탄핵 추진 유감\"",
+        "비트코인(BTC), 5만9000달러 일시 반납",
+        "Crypto Market Today, Nov. 27: Bitcoin Sits Near $59,000",
+        "마지막 금리인상에 베팅?…외인, 금통위 앞두고 국채선물 대량 매수",
+        "[속보] 코스피, 3.94% 내린 4,809.00 출발",
+        "日증시, 젠슨 황 효과 하루 만에 증발…닛케이 2.78% 급락 마감(종합)",
+        "張 \"대통령 탄핵하고 대법 지켜야\"…국힘 '曺 고향' 경주서 집회",
+        "Bitcoin Liquidity Tightens and Hawkish Fed Bets Weigh on Crypto",
+        "Trump has damaged bitcoin and crypto reputation, Dennis Porter says",
+        "유럽 증시 상승, 자동차·명품주 강세…미국 PCE 및 연준 금리 인상 주목",
+        "엔비디아 AI칩 임대료 약세 신호…\"가격 냉각 조짐\"",
+        "[속보] 비트코인 58000달러선 근접, 리플(XRP)도 약세…美 10월 PCE 발표 이후 흐름 '촉각'",
+        "\"면죄부를 왜 대통령이?\" 야당·언론 이어 공화당도 트럼프에 '반발' [자막뉴스]",
+        "中, 로봇 두뇌까지 엔비디아 의존...자체 AI 반도체 개발 속도 낸다",
+        "비트코인(BTC), 투자 심리 붕괴에 AI 해킹까지...다음 서사는 '토큰화'",
+        "이재명 대통령, 강릉시 연곡면 지하수저류댐 공사 현장 방문",
+        "연구원들과 기념 촬영하는 이재명 대통령",
+        "천연물 바이오 연구소 찾은 이재명 대통령",
+        "정점식, 대통령 특검 임명 회피 가능성 제기하며 \"비겁하게 행동 말라\"",
+        "[위클리 재테크 레터] 코스닥 8% 급등 뒤에도 안심 못 한다…증안펀드·빚투·대출금리 점검",
+    ]
+    for title in noise:
+        assert watcher.soft_noise(title), title
+        assert scout(title, "markets", cluster_n=6) <= 7.4, (title, scout(title, "markets", 6))
+
+    groups = [
+        ("politics", "[속보] 이재명 대통령, 정부 메가프로젝트 동해 AIDC 착공식 참석", [
+            "아시아 최대 규모 동해 GS AI데이터센터 첫 삽…최대 120조원",
+        ]),
+        ("ai_tech", "`젠슨 황 불륜상대` 연계 中 데이터센터서 엔비디아 AI칩 발견", [
+            "엔비디아 최첨단 AI칩, 中데이터센터에 설치…앨리스 황과 연결고리도",
+        ]),
+        ("markets", "[속보] ‘증시 폭락’에 투자자들 촛불 들었다…“정상화 대책 마련해야”", [
+            "'반토막 코스피'에 개미들 촛불 들었다",
+        ]),
+        ("markets", "한국은행 집계 가계대출 금리 5% 돌파…주담대 14년만 최고치", [
+            "가계대출 금리 3년 만에 5% 넘어…주택대출 금리는 약 15년 만에 최고",
+        ]),
+        ("markets", "[속보] 코스피, 6%대 급락 4,697…전날 급등분 모두 반납", [
+            "'롤러코스피' 6%대 급락 4,697 마감…전날 급등분 모두 반납",
+        ]),
+        ("crypto", "비트코인(BTC), 투자 심리 붕괴에 AI 해킹까지...다음 서사는 '토큰화'", [
+            "Binance Restores Crypto Withdrawals a Month After $6.3 Billion Breach as Bitcoin Slides to $59K",
+        ]),
+        ("ai_tech", "`젠슨 황 불륜상대` 연계 中 데이터센터서 엔비디아 AI칩 발견", [
+            "엔비디아 AI 칩 중국 반입 확인…앨리스 황 연계 시설",
+        ]),
+        ("ai_tech", "오픈AI, 애플에 맞소송…AI 기기 시장 주도권 싸움에 삼성전자 수혜 기대", [
+            "오픈AI, 애플 상대 기밀탈취 반소…\"호텔 캘리포니아 같은 회사\"",
+        ]),
+    ]
+    tmp = tempfile.mkdtemp()
+    watcher.DB_PATH = os.path.join(tmp, "watcher.db")
+    watcher.CAND = os.path.join(tmp, "c.jsonl")
+    watcher.BREAK_LOG = os.path.join(tmp, "b.log")
+    watcher.RUN_LOG = os.path.join(tmp, "r.log")
+    con = watcher.db()
+    recent, stats = [], {"new": 0, "merged": 0, "dup": 0, "too_old": 0, "breaking": 0, "noise": 0, "offtopic": 0}
+    n = 0
+    for topic, lead, rest in groups:
+        watcher.process(con, src(topic), [item(lead, url=f"https://ex.example/n28-{n}", publisher=f"L{n}")], recent, stats)
+        n += 1
+        for title in rest:
+            watcher.process(con, src(topic), [item(title, url=f"https://ex.example/n28-{n}", publisher=f"R{n}")], recent, stats)
+            n += 1
+    titles = [t for (t,) in con.execute("SELECT title FROM items")]
+    assert sum("착공" in t or "첫 삽" in t for t in titles) == 1, titles
+    assert sum(("데이터센터" in t and ("발견" in t or "설치" in t)) or "반입" in t for t in titles) == 1, titles
+    assert sum("맞소송" in t or "반소" in t for t in titles) == 1, titles
+    assert sum("촛불" in t for t in titles) == 1, titles
+    assert sum("가계대출" in t or "주담대" in t for t in titles) == 1, titles
+    assert sum("4,697" in t or "4697" in t for t in titles) == 1, titles
+    scored = list(con.execute("SELECT title, score FROM items"))
+    restores = [(t, s) for t, s in scored if "Restores" in t]
+    assert len(restores) == 1, scored
+    assert all(s <= 7.4 for t, s in scored if "다음 서사" in t)
+    con.close()
+
+
 if __name__ == "__main__":
     test_hangul_false_friends()
     test_relevance_gates()
@@ -1325,4 +1458,5 @@ if __name__ == "__main__":
     test_nov13_and_nov15_true_stories_stay()
     test_nov20_and_nov21_true_stories_stay()
     test_nov26_calendar_stays_under_scout_and_true_stories_stay()
+    test_nov28_columns_and_visits_stay_under_scout()
     print("ok")
