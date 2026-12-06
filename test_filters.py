@@ -1438,6 +1438,171 @@ def test_nov28_columns_and_visits_stay_under_scout():
     con.close()
 
 
+DEC6_TRUE = [
+    ("markets", "[속보] 美 11월 고용 6000명 줄었다…'예상치 크게 하회'"),
+    ("crypto", "[속보] 비트코인 5만달러 깨졌다…2년 4개월만에 처음"),
+    ("politics", "Trump names Mike Waltz as White House press secretary"),
+    ("markets", "뉴욕증시, 엔비디아·오픈AI 격악재에 하락‥나스닥 2.37% ↓"),
+    ("markets", "[속보]뉴욕증시 혼조 마감…S&P500·나스닥 ↓"),
+    ("markets", "[속보] 코스피 5500선 약 1개월 만 탈환"),
+    ("politics", "[속보] 김정은, 中텐진서 귀국길 오른듯…첫 국빈방중 마무리"),
+    ("markets", "트럼프 \"연준, 잘못된 사고방식 바꿔야…금리 올려선 안 돼\""),
+    ("politics", "美 트럼프 대통령 북미 정상회담 의지…\"김정은과 조만간 만날 것\""),
+    ("politics", "Trump Defends Huang After Brutal Senate Hearing"),
+    ("crypto", "\"中 연계 해커들, AI 활용해 美 CIA·FBI 등 잇따라 해킹\""),
+    ("crypto", "Trump Media Reveals Terms Of $450 Million In Bitcoin-Backed Loans"),
+    ("politics", "US Senate unanimously passes Epstein Files Transparency Act II now headed to Trump"),
+    ("ai_tech", "Tim Scott spurs Commerce’s Lutnick to testify in NVIDIA probe, breaking with Trump White House"),
+    ("ai_tech", "기업 기밀 외부반출 없이 '클로드' 쓴다…AWS·앤트로픽 협력"),
+    ("ai_tech", "엔비디아 주춤한 사이 메타, 구글 AI칩 도입 추진…5년 장기계약"),
+    ("crypto", "코인 환치기 통로 막는다…가상자산 해외이전, 오늘부터 당국 감시"),
+]
+
+
+def test_dec6_same_tape_and_columns_stay_under_scout():
+    """2026-12-03 and 12-05. A later print of the same move is one line.
+
+    An explainer, a mixed open, and a stop on a state visit stay under 8.
+    The level break, the close, and the departure stay.
+    """
+    assert len(DEC6_TRUE) == 17
+
+    def scout(title, topic, cluster_n=4):
+        got, kw = watcher.classify(title, topic)
+        row = {"title": title, "source": "T", "topic": got, "published": watcher.now().isoformat()}
+        return watcher.score_item(row, 2.0, kw, None, cluster_n)[0]
+
+    for topic, title in DEC6_TRUE:
+        assert not watcher.soft_noise(title), title
+        assert not watcher.noise_title(title), title
+        got, kw = watcher.classify(title, topic)
+        assert watcher.passes_relevance(got, kw, title), (title, got, kw)
+        assert scout(title, topic) >= 8, (title, scout(title, topic))
+
+    noise = [
+        "Why a cybersecurity scare sent bitcoin and other cryptocurrencies down sharply",
+        "Bitcoin Is Down More Than 50% From Its High. History Says It's Clear What Comes Next.",
+        "Bitcoin Has Lost 62% of Its Value. Warren Buffett's $25 Offer Looks Smarter Than Ever.",
+        "BTC or Buffett’s Berkshire? What $1,000 at the Bitcoin ETF Debut Is Worth Now",
+        "What BlackRock's Report Says About the Latest Crypto Slide",
+        "MSTR Stock: Bitcoin Crash Jolts Strategy Out Of Digital Credit Fantasy",
+        "Crypto Reverses - zkDragon Calls Anthropic's Paper a Nothing Burger",
+        "Dec. 2: Congressional Republicans Are Breaking With Trump | Tablet — The Scroll",
+        "Bitcoin (BTC) Supply at a Loss Reaches 55%, Returning to a Zone Seen Around Previous Crypto Market Bottoms",
+        "오늘의 암호화폐: 양자컴퓨팅 우려 지속에 비트코인·이더리움·XRP 낙폭 확대",
+        "비트코인·이더리움·XRP·도지코인, 금리인상 전망 강화 속 하락···\"BTC 급등 가능성 낮다\"",
+        "[율곡로] 오마하 현인이 저세상에서 K-증시를 바라본다면",
+        "\"11월 주가하락, AI성장 구조적 붕괴아냐…금리·유동성에 주목해야\"",
+        "뉴욕증시, 오픈AI 매출 우려·비농업 고용 소화하며 혼조 출발",
+        "[속보] 뉴욕증시 혼조…다우 상승에도 엔비디아 부진에 나스닥 0.45%↓",
+        "Binance’s He Yi says Bitcoin, Ethereum face no immediate quantum threat amid $100B crypto crash",
+        "[속보]북한 \"김정은, 어제 시진핑과 오찬…중앙당교 방문후 텐진행\"",
+        "[속보] 북한 \"김정은, 톈진서 도시계획전람관·고문화거리 등 방문\"",
+    ]
+    for title in noise:
+        assert watcher.soft_noise(title), title
+        assert scout(title, "markets", cluster_n=6) <= 7.4, (title, scout(title, "markets", 6))
+
+    groups = [
+        ("crypto", "[속보] 비트코인 5만달러 깨졌다…2년 4개월만에 처음", [
+            "[속보] 비트코인 4만1000달러선으로 급락",
+            "Bitcoin down 13.8% at $41,399",
+            "[속보]비트코인 4만2000달러선까지 밀려…거래량 6배 급증",
+        ]),
+        ("markets", "[속보] 코스피 5500선 약 1개월 만 탈환", [
+            "코스피, 美 반도체 약세에도 5390선 상승",
+            "코스피, 外人·기관 매수에 5500선 회복",
+        ]),
+        ("politics", "Trump names Mike Waltz as White House press secretary", [
+            "Trump says he's naming Mike Waltz as new White House press secretary - ABC News",
+        ]),
+        ("politics", "US Senate unanimously passes Epstein Files Transparency Act II now headed to Trump", [
+            "Senate passes bill on access to Epstein files, but Trump’s signature is uncertain",
+        ]),
+        ("ai_tech", "오픈AI 비서 닷츠로 올리브영·무신사 등 아이 쇼핑 가능…8곳 연동", [
+            "G마켓, 챗GPT 기반 닷츠 지원…승인된 외부 AI에 쇼핑 허용",
+        ]),
+        ("politics", "[속보] 김정은, 中텐진서 귀국길 오른듯…첫 국빈방중 마무리", [
+            "[속보]북한 \"김정은, 어제 시진핑과 오찬…중앙당교 방문후 텐진행\"",
+            "[속보] 북한 \"김정은, 톈진서 도시계획전람관·고문화거리 등 방문\"",
+        ]),
+    ]
+    tmp = tempfile.mkdtemp()
+    watcher.DB_PATH = os.path.join(tmp, "watcher.db")
+    watcher.CAND = os.path.join(tmp, "c.jsonl")
+    watcher.BREAK_LOG = os.path.join(tmp, "b.log")
+    watcher.RUN_LOG = os.path.join(tmp, "r.log")
+    con = watcher.db()
+    recent, stats = [], {"new": 0, "merged": 0, "dup": 0, "too_old": 0, "breaking": 0, "noise": 0, "offtopic": 0}
+    n = 0
+    for topic, lead, rest in groups:
+        watcher.process(con, src(topic), [item(lead, url=f"https://ex.example/d6-{n}", publisher=f"L{n}")], recent, stats)
+        n += 1
+        for title in rest:
+            watcher.process(con, src(topic), [item(title, url=f"https://ex.example/d6-{n}", publisher=f"R{n}")], recent, stats)
+            n += 1
+    titles = [t for (t,) in con.execute("SELECT title FROM items")]
+    assert sum("깨졌다" in t for t in titles) == 1, titles
+    assert sum("4만" in t or "13.8%" in t or "밀려" in t for t in titles) == 0, titles
+    assert sum("탈환" in t for t in titles) == 1, titles
+    assert sum("5390" in t or "5500선 회복" in t for t in titles) == 0, titles
+    assert sum("names Mike Waltz" in t for t in titles) == 1, titles
+    assert sum("says he's naming" in t for t in titles) == 0, titles
+    assert sum("Epstein" in t or "epstein" in t.lower() for t in titles) == 1, titles
+    assert sum("닷츠" in t for t in titles) == 1, titles
+    assert sum("귀국" in t for t in titles) == 1, titles
+    assert sum("오찬" in t or "전람관" in t for t in titles) == 0, titles
+    con.close()
+
+    # The follow-up can arrive first. The break, the reclaim, and the departure still win.
+    tmp = tempfile.mkdtemp()
+    watcher.DB_PATH = os.path.join(tmp, "watcher.db")
+    watcher.CAND = os.path.join(tmp, "c.jsonl")
+    watcher.BREAK_LOG = os.path.join(tmp, "b.log")
+    watcher.RUN_LOG = os.path.join(tmp, "r.log")
+    con = watcher.db()
+    recent, stats = [], {"new": 0, "merged": 0, "dup": 0, "too_old": 0, "breaking": 0, "noise": 0, "offtopic": 0}
+    early = [
+        ("crypto", "[속보] 비트코인 4만1000달러선으로 급락", "[속보] 비트코인 5만달러 깨졌다…2년 4개월만에 처음"),
+        ("markets", "코스피, 5390선 상승", "[속보] 코스피 5500선 약 1개월 만 탈환"),
+        ("politics", "[속보]북한 \"김정은, 어제 시진핑과 오찬…중앙당교 방문후 텐진행\"",
+         "[속보] 김정은, 中텐진서 귀국길 오른듯…첫 국빈방중 마무리"),
+    ]
+    n = 0
+    for topic, first, second in early:
+        watcher.process(con, src(topic), [item(first, url=f"https://ex.example/e-{n}", publisher=f"A{n}")], recent, stats)
+        n += 1
+        watcher.process(con, src(topic), [item(second, url=f"https://ex.example/e-{n}", publisher=f"B{n}")], recent, stats)
+        n += 1
+    titles = [t for (t,) in con.execute("SELECT title FROM items")]
+    assert any("깨졌다" in t for t in titles), titles
+    assert any("탈환" in t for t in titles), titles
+    assert any("귀국" in t for t in titles), titles
+    banquet = [t for t in titles if "오찬" in t]
+    for title in banquet:
+        assert watcher.soft_noise(title), title
+    con.close()
+
+    # A stock drop that also names the coin does not become the coin's headline.
+    tmp = tempfile.mkdtemp()
+    watcher.DB_PATH = os.path.join(tmp, "watcher.db")
+    watcher.CAND = os.path.join(tmp, "c.jsonl")
+    watcher.BREAK_LOG = os.path.join(tmp, "b.log")
+    watcher.RUN_LOG = os.path.join(tmp, "r.log")
+    con = watcher.db()
+    recent, stats = [], {"new": 0, "merged": 0, "dup": 0, "too_old": 0, "breaking": 0, "noise": 0, "offtopic": 0}
+    stock = "[속보]엔비디아·오픈AI 악재에 나스닥 2.4%↓…비트코인 5만달러 붕괴"
+    coin = "[속보] 비트코인 4만5000달러 붕괴"
+    watcher.process(con, src("crypto"), [item(stock, url="https://ex.example/stk")], recent, stats)
+    watcher.process(con, src("crypto"), [item(coin, url="https://ex.example/coin")], recent, stats)
+    titles = [t for (t,) in con.execute("SELECT title FROM items")]
+    assert any("4만5000" in t for t in titles), titles
+    assert not any("나스닥" in t for t in titles), titles
+    nasdaq = "美 증시, 오픈AI 매출 부진·엔비디아 공시 지연에 급락 … 나스닥 2.4% 하락"
+    assert not watcher.soft_noise(nasdaq), nasdaq
+    con.close()
+
+
 if __name__ == "__main__":
     test_hangul_false_friends()
     test_relevance_gates()
@@ -1459,4 +1624,5 @@ if __name__ == "__main__":
     test_nov20_and_nov21_true_stories_stay()
     test_nov26_calendar_stays_under_scout_and_true_stories_stay()
     test_nov28_columns_and_visits_stay_under_scout()
+    test_dec6_same_tape_and_columns_stay_under_scout()
     print("ok")

@@ -733,6 +733,16 @@ def _market_print(title):
         return False
     if re.search(r"개장|장초반|장 초반|장중", title or ""):
         return True
+    # A mixed open with no rebound is the tick. "혼조 출발…기술주 반등" is the session.
+    if (re.search(r"혼조", title or "") and re.search(r"출발", title or "")
+            and not re.search(r"마감|반등|급락|급등|폭락", title or "")):
+        return True
+    # A mixed print that is not the close. The close itself stays.
+    if (re.search(r"혼조", title or "") and re.search(r"뉴욕증시|나스닥", title or "")
+            and not re.search(r"마감|출발|개장", title or "")):
+        m = re.search(r"(\d+(?:\.\d+)?)\s*%", title or "")
+        if not m or float(m.group(1)) < 5:
+            return True
     # A small open print is the tick. A 5% open is the session.
     if (re.search(r"출발", title or "") and re.search(r"코스피|코스닥", title or "")
             and not re.search(r"마감", title or "")):
@@ -1117,6 +1127,42 @@ def soft_noise(title):
     # "The next story is X" is the column. The breach it mentions is not.
     if re.search(r"다음\s*서사", title or ""):
         return True
+    # An explainer, a retrospective, or a digest. The move it describes is not.
+    if re.search(r"(?:^|\s)Why\b", title or "", re.I) and not re.search(
+            r"해킹|hack|breach|통과|임명", title or "", re.I):
+        return True
+    if re.search(r"\bHistory Says\b|\bLooks Smarter\b|\bNothing Burger\b|\bFantasy\b", title or "", re.I):
+        return True
+    if re.search(r"\bFrom Its High\b", title or "", re.I):
+        return True
+    if re.search(r"\bWhat\b.{0,50}\bWorth\b", title or "", re.I):
+        return True
+    if re.search(r"\bWhat\b.{0,80}\bSays\b", title or "", re.I) and not re.search(
+            r"\b(?:passed|approved|hack)\b|해킹|통과", title or "", re.I):
+        return True
+    if re.search(r"^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.?\s+\d{1,2}:", title or "") and "|" in (title or ""):
+        return True
+    if re.search(r"\bat a Loss\b", title or "", re.I) and re.search(r"\bReach", title or "", re.I):
+        return True
+    if re.search(r"오늘의\s*암호화폐", title or ""):
+        return True
+    if re.search(r"^\[[가-힣]{2,8}로\]", title or ""):
+        return True
+    if (re.search(r"주목", title or "") and re.search(r"아냐|아니다|아니라", title or "")
+            and not re.search(r"해킹|기소|체포", title or "")):
+        return True
+    coins = re.findall(r"비트코인|이더리움|리플|XRP|도지코인|솔라나", title or "")
+    if (len(coins) >= 3 and re.search(r"가능성", title or "")
+            and not re.search(r"하회|무너|깨졌|해킹|상장|붕괴", title or "")):
+        return True
+    if (re.search(r"\bsays\b", title or "", re.I)
+            and re.search(r"\bno immediate\b|\bquantum\b", title or "", re.I)
+            and not re.search(r"\b(?:names?|naming|pardon|passed|offered|taps?)\b|해킹|임명|통과", title or "", re.I)):
+        return True
+    # A stop on a state visit. Going home is the event.
+    if (re.search(r"오찬|전람관|시찰|참관", title or "") and re.search(r"방문|방중|국빈", title or "")
+            and not re.search(r"귀국|마무리|합의|체결|사망|사고|해킹", title or "")):
+        return True
     # A feature, a daily wrap, or a letter. The decision those pieces discuss is not.
     if re.search(r"\b(?:Quarterly Letter|Market Today|Price Data)\b|^Behind\b|\bDetail\b", title, re.I):
         return True
@@ -1168,6 +1214,8 @@ def stress_tag(title):
         return "bill"
     if re.search(r"통과", title) and re.search(r"법안|국회|법 ", title):
         return "bill"
+    if re.search(r"\b(?:passes|passed)\b", title, re.I) and re.search(r"\b(?:bill|act)\b", title, re.I):
+        return "bill"
     if re.search(r"APEC|에이펙|아펙", title, re.I) and re.search(r"정상회담|회담|meeting|summit", title, re.I):
         return "apec-summit"
     if re.search(r"정상회담", title):
@@ -1192,7 +1240,7 @@ def stress_tag(title):
         return "staff-cos"
     # Same offer, whether the wire says 대변인직 제안 or "offered the press secretary job".
     if re.search(r"대변인|press secretary|spokesman", title, re.I) and re.search(
-            r"제안|offer|offered|decline|taps?\b|naming|임명|지명|역할|\brole\b|\bjob\b|for press secretary", title, re.I):
+            r"제안|offer|offered|decline|taps?\b|names?\b|naming|임명|지명|역할|\brole\b|\bjob\b|for press secretary", title, re.I):
         return "press-sec"
     # Same order to investigate, in Korean or English.
     if (re.search(r"법무부|DOJ|Justice Department", title, re.I)
@@ -1254,17 +1302,22 @@ def stress_tag(title):
     # ("OP drops, trailing Bitcoin") is not this tape. Below needs a price.
     _after = (
         r"하회|하락|급락|약세|무너|추락|붕괴|폭락|lowest|summer low|"
-        r"Slides|Tumbles|Slumped|Falls|Drops|Breaks Below|Slumps Below|"
+        r"Slides|Tumbles|Slumped|Falls|Drops|Plummets|Breaks Below|Slumps Below|"
         r"Crashes|Implodes|holds below|tanks below|"
         r"Below\s+(?:US)?\$|Below\s+\d{4,}|"
-        r"Flash Crash|liquidations?\s+surge"
+        r"Flash Crash|liquidations?\s+surge|"
+        r"깨졌|깨져|밀려|(?<![A-Za-z])down(?![A-Za-z])"
     )
     _before = r"급락|하락|폭락|붕괴|하회|무너|Slides|Tumbles|Slumped|Crashes|Implodes|Flash Crash|liquidations?\s+surge"
     if (re.search(
             rf"(?:비트코인|Bitcoin|\bBTC\b).{{0,64}}(?:{_after})"
             rf"|(?:{_before}).{{0,32}}(?:Bitcoin|\bBTC\b|비트코인)", title, re.I)
             and not re.search(r"강제집행|압류|해킹|hack|breach", title, re.I)
-            and not re.search(r"\brisks?\b|\bbraces?\b|\brebounds?\b|\brecovers?\b|점친|조짐", title, re.I)):
+            and not re.search(r"\brisks?\b|\bbraces?\b|\brebounds?\b|\brecovers?\b|점친|조짐|회복", title, re.I)):
+        return "btc-slide"
+    # "5만 달러 붕괴" is the same coin break when no stock index is named.
+    if (re.search(r"만\s*달러", title) and re.search(r"붕괴|깨졌|깨져", title)
+            and not re.search(r"코스피|코스닥|증시|주가|삼성|환율|해킹|hack|breach", title, re.I)):
         return "btc-slide"
     # The same person returning to the same job, in any wording.
     # A price break that mentions the return stays on the price tape, checked above.
@@ -1330,6 +1383,21 @@ def stress_tag(title):
     if re.search(r"코스피|코스닥", title) and re.search(r"5,?000|5천(?:피|선)|오천피", title) and re.search(
             r"붕괴|깨|무너|턱걸이|와르르|검은|급락|폭락|투매", title):
         return "kr-selloff"
+    # One reclaim of a round index level. The close of that session stays kr-close.
+    if (re.search(r"코스피|코스닥", title) and re.search(r"탈환|회복", title)
+            and not re.search(r"급락|폭락|하락|마감", title)):
+        return "kr-reclaim"
+    if (re.search(r"코스피|코스닥", title) and re.search(r"\d{3,4}\s*선", title)
+            and re.search(r"상승|오른", title)
+            and not re.search(r"하락|급락|폭락|마감", title)):
+        return "kr-reclaim"
+    # One state visit. A banquet and a museum stop are the same trip as the departure.
+    if (re.search(r"김정은", title) and re.search(r"방중|국빈|톈진|텐진|시진핑", title)
+            and re.search(r"귀국|마무리|종료|복귀|오찬|전람|시찰|방문", title)):
+        return "nk-visit"
+    # One shopping link of the same assistant.
+    if re.search(r"닷츠|\bDots\b", title) and re.search(r"쇼핑|연동", title):
+        return "dots-shop"
     # One groundbreaking. The president's attendance and the "first shovel" are the same start.
     if re.search(r"착공|첫\s*삽", title) and re.search(r"데이터\s*센터|AIDC|AI데이터", title):
         return "groundbreak"
@@ -1391,6 +1459,10 @@ def bill_names(title):
         w = re.sub(r"안$", "", m.group())
         if len(w) >= 3 and w not in {"법률"}:
             names.add(w)
+    for m in re.finditer(r"\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,4})\s+(?:Act|Bill)\b", title or ""):
+        names.add(m.group(1).lower())
+    if re.search(r"Epstein", title or "", re.I):
+        names.add("epstein")
     return names
 
 
@@ -1670,6 +1742,62 @@ def find_cluster(recent, lang, toks, topic, salient, content=None, grams=None, e
     return best
 
 
+_LEVEL_BREAK = re.compile(r"깨졌|깨져|하회|무너|붕괴|Below|Breaks Below|Slumps Below", re.I)
+
+
+def _headline_preference(stored, incoming):
+    """Keep the level break, the reclaim, the departure, or the naming on the tape."""
+    st, it = stress_tag(stored), stress_tag(incoming)
+    if not st or st != it:
+        return None
+    if st == "btc-slide":
+        def named(text):
+            return bool(re.search(r"깨졌|깨져", text or ""))
+        sn, inn = named(stored), named(incoming)
+        sc, ic = bool(_LEVEL_BREAK.search(stored or "")), bool(_LEVEL_BREAK.search(incoming or ""))
+        # The first round-number break stays. A later print of how far it fell does not.
+        if sn != inn:
+            return "stored" if sn else "incoming"
+        if sc != ic:
+            return "stored" if sc else "incoming"
+        if sc and ic:
+            # A stock headline that also names the coin is not the coin's line.
+            def marketish(text):
+                return bool(re.search(r"나스닥|증시|코스피|코스닥|다우", text or ""))
+            sm, im = marketish(stored), marketish(incoming)
+            if sm != im:
+                return "incoming" if sm else "stored"
+            return "stored"
+    elif st == "kr-reclaim":
+        sb, ib = "탈환" in (stored or ""), "탈환" in (incoming or "")
+        if sb and not ib:
+            return "stored"
+        if ib and not sb:
+            return "incoming"
+    elif st == "nk-visit":
+        def home(text):
+            return bool(re.search(r"귀국|마무리", text or ""))
+        if home(stored) and not home(incoming):
+            return "stored"
+        if home(incoming) and not home(stored):
+            return "incoming"
+    elif st == "press-sec":
+        def named(text):
+            return bool(re.search(r"\bnames\b", text or "")) and not re.search(r"\bsays\b", text or "", re.I)
+        if named(stored) and not named(incoming):
+            return "stored"
+        if named(incoming) and not named(stored):
+            return "incoming"
+    elif st == "us-close":
+        def closed(text):
+            return bool(re.search(r"마감", text or ""))
+        if closed(stored) and not closed(incoming):
+            return "stored"
+        if closed(incoming) and not closed(stored):
+            return "incoming"
+    return None
+
+
 def headline_rank(title):
     """Keyword weight plus a breaking marker. Used to keep the clearest headline."""
     best_kw = 0.0
@@ -1873,6 +2001,11 @@ def process(con, src, items, recent, stats):
             if it["engagement"] and row[1] == src["name"]:
                 eng = it["engagement"]; changed = True
             better = headline_rank(title) > headline_rank(row[0])
+            pref = _headline_preference(row[0], title)
+            if pref == "stored":
+                better = False
+            elif pref == "incoming":
+                better = True
             # A pitch that retells the event joins the row. It does not replace the headline.
             # Neither does a headline that drops the tape's tag: later copies find the row by that tag.
             if better and soft_noise(title) and not soft_noise(row[0]):
