@@ -1551,6 +1551,135 @@ def _merge_session(a, b):
     return (a[0], a[1], phase)
 
 
+# A one-character surname in a headline is the same person as the Hangul name.
+# This is a script map, not a list of people.
+_HANJA_SURNAME = str.maketrans({
+    "曺": "조", "曹": "조", "李": "이", "金": "김", "朴": "박", "崔": "최",
+    "鄭": "정", "姜": "강", "趙": "조", "尹": "윤", "韓": "한", "吳": "오",
+    "林": "임", "黃": "황", "黄": "황", "張": "장", "申": "신", "徐": "서",
+    "權": "권", "洪": "홍", "安": "안", "宋": "송", "劉": "유", "高": "고",
+    "文": "문", "梁": "양", "孫": "손", "白": "백", "許": "허", "丁": "정",
+})
+# Stems that show up in every briefing. They do not make two matters one event.
+_FOLLOW_STEM_STOP = _CONTENT_STOP | set("""
+오늘 내일 오전 오후 논의 진행 검토 발표 관련 사건 구성 예정 가능 신속 공정
+동시 접수 브리핑 내년 강제 심리 기간 재판 연구 전담 회의 비공개 주심 배당
+동시에 착수 밝혔다 말했다 없다 있다 한다 했다 까지 없어 첫 일제 우려 영향
+""".split())
+_FOLLOW_ORG = (
+    ("const-court", re.compile(r"헌재|헌법재판소")),
+    ("blue-house", re.compile(r"청와대")),
+    ("white-house", re.compile(r"백악관|White House", re.I)),
+)
+_US_EQUITY = re.compile(r"뉴욕증시|미국증시|월가|나스닥|다우|Nasdaq|Dow")
+_OTHER_MARKET = re.compile(r"코스피|코스닥|닛케이|유럽|아시아|亞증시|대만증시")
+_SURNAME_ROLE = re.compile(r"([가-힣])(?:대통령|대법원장)")
+
+
+def _norm_title(title):
+    t = (title or "").translate(_HANJA_SURNAME)
+    t = t.replace("美", "미국")
+    return re.sub(r"미국\s*증시", "미국증시", t)
+
+
+def _follow_stems(title):
+    t = re.sub(r"\[[^\]]*\]", " ", _norm_title(title))
+    out = set()
+    for w in re.findall(r"[가-힣]{2,}", t):
+        w = _peel_particle(w)
+        if len(w) >= 2 and w not in _FOLLOW_STEM_STOP:
+            out.add(w)
+    return out
+
+
+def _stem_overlap(left, right):
+    """Shared matter word. 탄핵 and 탄핵심판 are the same matter; 오늘 is not."""
+    for x in left:
+        for y in right:
+            short, long = (x, y) if len(x) <= len(y) else (y, x)
+            if len(short) < 2 or short in _FOLLOW_STEM_STOP:
+                continue
+            if short == long or short in long:
+                return True
+    return False
+
+
+def _us_equity_dir(title):
+    t = _norm_title(title)
+    # A Kospi close that only mentions the US tape in passing is not that tape.
+    if _OTHER_MARKET.search(t) or not _US_EQUITY.search(t):
+        return None
+    down = bool(re.search(r"급락|폭락|하락|↓", t))
+    up = bool(re.search(r"급등|폭등|상승|반등|↑", t))
+    if down and up:
+        return None
+    if down:
+        return "down"
+    if up:
+        return "up"
+    return None
+
+
+def _session_end(title):
+    if re.search(r"출발|개장", title or ""):
+        return "open"
+    if re.search(r"마감|종가", title or ""):
+        return "close"
+    return "mid"
+
+
+def _person_and_act(title):
+    t = _norm_title(title)
+    # A trailing particle means the token is a phrase, not a person's name.
+    names = {n for n in named_entities(t)
+             if re.fullmatch(r"[가-힣]{3}", n) and n[-1] not in "은는이가을를의도에"}
+    surnames = set(_SURNAME_ROLE.findall(t))
+    acts = {w for w in _follow_stems(t) if len(w) >= 3 and w not in names}
+    return names, surnames, acts
+
+
+def _same_followup(a, b):
+    """Same subject and the same matter, after surname and market spelling differences.
+
+    A later briefing, a later print of the same move, or the same person's same
+    act. A different matter (an approval rating, another court's meeting, another
+    region's selloff) is not this.
+    """
+    if not a or not b:
+        return False
+    # Different laws and different posts stay apart, even with the same president.
+    tag_a, tag_b = stress_tag(a), stress_tag(b)
+    if tag_a == "bill" and tag_b == "bill":
+        left, right = bill_names(a), bill_names(b)
+        if left and right and not (left & right):
+            return False
+    if tag_a == "nomination" and tag_b == "nomination":
+        if not (offices(a) & offices(b) or appointment_people(a) & appointment_people(b)):
+            return False
+    na, nb = _norm_title(a), _norm_title(b)
+    orgs_a = {key for key, pat in _FOLLOW_ORG if pat.search(na)}
+    orgs_b = {key for key, pat in _FOLLOW_ORG if pat.search(nb)}
+    if orgs_a & orgs_b and _stem_overlap(_follow_stems(a), _follow_stems(b)):
+        return True
+    da, db = _us_equity_dir(a), _us_equity_dir(b)
+    # An open is not the close. Two prints of the same move, neither of them the open, are.
+    if da and da == db and _session_end(a) != "open" and _session_end(b) != "open":
+        return True
+    names_a, sur_a, acts_a = _person_and_act(a)
+    names_b, sur_b, acts_b = _person_and_act(b)
+    same_person = bool(names_a & names_b) or any(
+        n.startswith(s) for s in sur_a for n in names_b) or any(
+        n.startswith(s) for s in sur_b for n in names_a)
+    if same_person and (acts_a & acts_b):
+        return True
+    return False
+
+
+def _breaking_kw(title):
+    return max(
+        [w for kwd, w in CFG["breaking_keywords"].items() if kw_regex(kwd).search(title or "")] or [0])
+
+
 def find_cluster(recent, lang, toks, topic, salient, content=None, grams=None, entities=None, publisher=None, title=""):
     """Return an existing item id to merge into, or None.
 
@@ -1617,6 +1746,13 @@ def find_cluster(recent, lang, toks, topic, salient, content=None, grams=None, e
         # The countersuit's "theft" is the claim in the filing, not a second breach.
         if (salient ^ rsal) & new_facts:
             if stress_tag(title) != "oa-apple" or stress_tag(rtitle) != "oa-apple":
+                continue
+        # A later briefing or a later print of the same move joins the first line
+        # even when a surname is written in Hanja or the index is named differently.
+        if _same_followup(title, rtitle):
+            if not (soft_mismatch and not (incoming_soft and not stored_soft)):
+                if bj < 50:
+                    best, bj = rid, 50
                 continue
         # A Trump reaction ("모른다", "주시") is not the hack headline.
         # 이재명 / 대통령 are spelled too many ways to use the same gate.
@@ -1807,15 +1943,17 @@ def headline_rank(title):
     return best_kw + bk
 
 
-def score_item(row, src_weight, kw, eng, cluster_n):
+def score_item(row, src_weight, kw, eng, cluster_n, followup=False):
     reasons = [f"src{src_weight:g}"]
     s = src_weight
     k = min(kw[0], 5.0)
     if k:
         s += k; reasons.append(f"kw+{k:g}({','.join(kw[1][:5])})")
-    bk = max([w for kwd, w in CFG["breaking_keywords"].items() if kw_regex(kwd).search(row["title"])] or [0])
-    if bk:
-        s += bk; reasons.append(f"breakingkw+{bk:g}")
+    # The first bulletin of a subject keeps the breaking bonus. A later one does not.
+    if not followup:
+        bk = _breaking_kw(row["title"])
+        if bk:
+            s += bk; reasons.append(f"breakingkw+{bk:g}")
     pub = datetime.fromisoformat(row["published"])
     age_h = max((now() - pub).total_seconds() / 3600, 0.25)
     if eng:
@@ -1844,8 +1982,8 @@ def score_item(row, src_weight, kw, eng, cluster_n):
     if row["topic"] == "other":
         s -= 3; reasons.append("offtopic-3")
     # Commentary, party reactions, and product pitches stay stored, under the scout line.
-    if soft_noise(row.get("title") or "") or row.get("reprint"):
-        s = min(s, 7.4); reasons.append("softcap")
+    if soft_noise(row.get("title") or "") or row.get("reprint") or followup:
+        s = min(s, 7.4); reasons.append("softcap" if not followup else "followcap")
     return round(s, 2), " ".join(reasons), age_h
 
 
@@ -2008,6 +2146,13 @@ def process(con, src, items, recent, stats):
                 better = True
             # A pitch that retells the event joins the row. It does not replace the headline.
             # Neither does a headline that drops the tape's tag: later copies find the row by that tag.
+            if _same_followup(row[0], title):
+                stored_break = _breaking_kw(row[0]) > 0
+                incoming_break = _breaking_kw(title) > 0
+                if incoming_break and not stored_break:
+                    better = True
+                else:
+                    better = False
             if better and soft_noise(title) and not soft_noise(row[0]):
                 better = False
             if better and stress_tag(row[0]) and stress_tag(title) != stress_tag(row[0]):
@@ -2067,7 +2212,12 @@ def process(con, src, items, recent, stats):
         r = dict(title=title, source=src["name"], topic=topic, published=pub.isoformat(),
                  reprint=stale_event(con, title))
         cs = [it["publisher"] or src["name"]]
-        sc, reason, age_h = score_item(r, src["weight"], kw, it["engagement"], 1)
+        win = timedelta(hours=CFG["cluster_window_hours"])
+        followup = any(
+            _same_followup(title, prev) and not (soft_noise(prev) and not soft_noise(title))
+            for rec in recent if now() - rec[3] <= win
+            for prev in [rec[10] if len(rec) > 10 else ""])
+        sc, reason, age_h = score_item(r, src["weight"], kw, it["engagement"], 1, followup=followup)
         cur = con.execute("""INSERT INTO items(url_norm,url,title,lang,tokens,source,publisher,topic,published,first_seen,last_update,
                      engagement,cluster_sources,score,reason,queue) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'batch')""",
                           (un, it["url"], title, lang, json.dumps(sorted(toks), ensure_ascii=False), src["name"], it["publisher"],

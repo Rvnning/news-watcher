@@ -1603,6 +1603,112 @@ def test_dec6_same_tape_and_columns_stay_under_scout():
     con.close()
 
 
+DEC13_TRUE = [
+    ("ai_tech", "[속보] 12월 1~10일 수출 377억달러… 반도체 244% 급증"),
+    ("politics", "[속보] 천대엽 대법원장 권한대행 오늘 오전 긴급 대법관회의 소집"),
+    ("markets", "아시아 증시 '검은 금요일'…韓·日·대만 동반 급락"),
+    ("politics", "이재명 대통령 지지율 35%…취임 후 최저치 기록"),
+    ("ai_tech", "국가AI전략위, AI발 암호 위협에 양자보안 전략 긴급점검"),
+    ("ai_tech", "美상무부, 양자 컴퓨팅·반도체 일부 기술에 수출허가 적용"),
+    ("crypto", "업비트·바이낸스·코인베이스는 왜 비트코인 옮기나…양자컴퓨터 공포에 거래소 비상"),
+    ("politics", "Senate passes House bill to avoid government shutdown, sending it to Trump"),
+    ("crypto", "Bitcoin falls below $47,000 after Fed rate hike as SEC proposes crypto custody rules"),
+]
+
+
+def test_dec13_followup_drops_breaking_bonus():
+    """A later bulletin of the same subject does not keep the breaking bonus.
+
+    Hanja surnames, 美 증시 and 뉴욕증시, and a quoted briefing are the same
+    matter. A different subject the same day still scores as its own story.
+    """
+    court = "[속보] 헌재, 오늘 오후 3시 조희대 탄핵심판 첫 브리핑"
+    court_later = [
+        '[속보] 헌재 "曺탄핵심판 사건 접수와 동시에 검토 착수"',
+        '[속보] 헌재 "曺탄핵 심리기간 내년 6월8일까지…강제성은 없어"',
+        '[속보] 헌재 "조희대 탄핵심판 사건, 신속·공정하게 심리 진행"',
+        '[속보] 헌재 "조희대 탄핵심판 14일 재판관회의…전담연구팀 구성 논의"',
+        '[속보] 헌재 "조희대 탄핵심판, 주심·재판장 비공개 배당"',
+    ]
+    ny = "[속보] 뉴욕증시, 고물가·긴축 우려에 일제히 약 3% 급락"
+    ny_later = [
+        "“연준 금리정책 미쳤다” 트럼프 격앙…AI 투자 불안에 뉴욕증시 2%대 급락",
+        "'근원 CPI+AI 자금난' 더블악재 美 증시 강타 … 나스닥 3.03%, 반도체 지수 4.69% 급락",
+    ]
+    move = "청와대 관저 입주한 이재명 대통령, 주민센터 찾아 전입신고"
+    move_later = '李대통령, 청운효자동 전입신고…"이재명 주민도 잘 부탁한다"'
+
+    def scout(title, topic, cluster_n=4, followup=False):
+        got, kw = watcher.classify(title, topic)
+        row = {"title": title, "source": "T", "topic": got, "published": watcher.now().isoformat()}
+        return watcher.score_item(row, 2.0, kw, None, cluster_n, followup=followup)
+
+    for title in court_later:
+        assert watcher._same_followup(court, title), title
+        sc, reason, _age = scout(title, "politics", followup=True)
+        assert sc <= 7.4 and "breakingkw" not in reason, (title, sc, reason)
+    first, reason, _age = scout(court, "politics", followup=False)
+    assert first >= 8 and "breakingkw" in reason, (first, reason)
+
+    for topic, title in DEC13_TRUE:
+        assert not watcher.soft_noise(title), title
+        got, kw = watcher.classify(title, topic)
+        assert watcher.passes_relevance(got, kw, title), (title, got, kw)
+        assert scout(title, topic)[0] >= 8, (title, scout(title, topic))
+        assert not watcher._same_followup(court, title), title
+        assert not watcher._same_followup(ny, title), title
+        assert not watcher._same_followup(move, title), title
+
+    tmp = tempfile.mkdtemp()
+    watcher.DB_PATH = os.path.join(tmp, "watcher.db")
+    watcher.CAND = os.path.join(tmp, "c.jsonl")
+    watcher.BREAK_LOG = os.path.join(tmp, "b.log")
+    watcher.RUN_LOG = os.path.join(tmp, "r.log")
+    con = watcher.db()
+    recent, stats = [], {"new": 0, "merged": 0, "dup": 0, "too_old": 0, "breaking": 0, "noise": 0, "offtopic": 0}
+    groups = [
+        ("politics", court, court_later),
+        ("markets", ny, ny_later),
+        ("politics", move, [move_later]),
+    ]
+    n = 0
+    for topic, lead, rest in groups:
+        watcher.process(con, src(topic), [item(lead, url=f"https://ex.example/d13-{n}", publisher=f"L{n}")], recent, stats)
+        n += 1
+        for title in rest:
+            watcher.process(con, src(topic), [item(title, url=f"https://ex.example/d13-{n}", publisher=f"R{n}")], recent, stats)
+            n += 1
+    quote = '[속보] 천대엽 대법원장 권한대행 "권한범위 논의 거쳐 정하겠다"'
+    watcher.process(con, src("politics"), [item(quote, url=f"https://ex.example/d13-{n}", publisher="Q")], recent, stats)
+    n += 1
+    for topic, title in DEC13_TRUE:
+        watcher.process(con, src(topic), [item(title, url=f"https://ex.example/d13-{n}", publisher=f"T{n}")], recent, stats)
+        n += 1
+    titles = [t for (t,) in con.execute("SELECT title FROM items")]
+    assert sum("첫 브리핑" in t for t in titles) == 1, titles
+    assert sum("曺" in t or "심리기간" in t or "비공개 배당" in t for t in titles) == 0, titles
+    assert sum("약 3%" in t for t in titles) == 1, titles
+    assert sum("2%대" in t or "3.03%" in t for t in titles) == 0, titles
+    assert sum("청와대 관저" in t for t in titles) == 1, titles
+    assert sum("청운효자동" in t for t in titles) == 0, titles
+    for _topic, title in DEC13_TRUE:
+        assert any(title in t or t in title for t in titles), (title, titles)
+    court_row = con.execute("SELECT score, reason FROM items WHERE title LIKE '%첫 브리핑%'").fetchone()
+    assert court_row[0] >= 8 and "breakingkw" in court_row[1], court_row
+    seminar = "AI의 암호체계 위협에…AI전략위 긴급 세미나 열고 PQC정책 검토"
+    check = "국가AI전략위, AI발 암호 위협에 양자보안 전략 긴급점검"
+    meeting = "[속보] 천대엽 대법원장 권한대행 오늘 오전 긴급 대법관회의 소집"
+    quote = '[속보] 천대엽 대법원장 권한대행 "권한범위 논의 거쳐 정하겠다"'
+    assert not watcher._same_followup(check, seminar)
+    assert watcher.soft_noise(quote) and not watcher.soft_noise(meeting)
+    assert not (watcher._same_followup(meeting, quote) and not watcher.soft_noise(quote))
+    assert scout(check, "ai_tech")[0] >= 8
+    assert scout(meeting, "politics")[0] >= 8
+    meet = con.execute("SELECT score, reason FROM items WHERE title LIKE '%대법관회의%'").fetchone()
+    assert meet and "followcap" not in meet[1] and "breakingkw" in meet[1], meet
+    con.close()
+
+
 if __name__ == "__main__":
     test_hangul_false_friends()
     test_relevance_gates()
@@ -1625,4 +1731,5 @@ if __name__ == "__main__":
     test_nov26_calendar_stays_under_scout_and_true_stories_stay()
     test_nov28_columns_and_visits_stay_under_scout()
     test_dec6_same_tape_and_columns_stay_under_scout()
+    test_dec13_followup_drops_breaking_bonus()
     print("ok")
