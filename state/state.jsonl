@@ -8750,14 +8750,14 @@
 {"_t": "source_state", "fails": 53, "last_err": "HTTPError: HTTP Error 429: Too Many Requests", "last_ok": null, "name": "CoinDesk", "skip_until_cycle": 4424}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:23:06.332829+00:00", "name": "Cointelegraph", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:23:07.933608+00:00", "name": "Decrypt", "skip_until_cycle": 0}
-{"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:03.315743+00:00", "name": "GoogleNews-KR-AI", "skip_until_cycle": 0}
+{"_t": "source_state", "fails": 1, "last_err": "HTTPError: HTTP Error 429: Too Many Requests", "last_ok": null, "name": "GoogleNews-KR-AI", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:14.124680+00:00", "name": "GoogleNews-KR-Crypto", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:08.763504+00:00", "name": "GoogleNews-KR-Markets", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:25.828162+00:00", "name": "GoogleNews-KR-Politics", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:10.596364+00:00", "name": "GoogleNews-US-Business", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:17.487506+00:00", "name": "GoogleNews-US-Crypto", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:28.103020+00:00", "name": "GoogleNews-US-Politics", "skip_until_cycle": 0}
-{"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:05.126588+00:00", "name": "GoogleNews-US-Tech", "skip_until_cycle": 0}
+{"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:37:03.896336+00:00", "name": "GoogleNews-US-Tech", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:56.290355+00:00", "name": "HackerNews-FrontPage", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:44.870217+00:00", "name": "Hankyung-All", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:54.468850+00:00", "name": "JTBC-Newsflash", "skip_until_cycle": 0}
@@ -8775,4 +8775,4 @@
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:36.116516+00:00", "name": "Yonhap-Economy", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:42.822167+00:00", "name": "Yonhap-Industry", "skip_until_cycle": 0}
 {"_t": "source_state", "fails": 0, "last_err": null, "last_ok": "2026-12-19T01:22:39.536962+00:00", "name": "Yonhap-Politics", "skip_until_cycle": 0}
-{"_t": "meta", "k": "cycle", "v": "4414"}
+{"_t": "meta", "k": "cycle", "v": "4415"}
