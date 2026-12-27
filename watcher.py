@@ -1010,12 +1010,24 @@ def _outlook_question(title):
 
 
 def _schedule(title):
-    """Travel and an opening ceremony. Announcing that the meeting will happen stays."""
+    """Travel and an opening ceremony. Announcing that the meeting will happen stays.
+
+    An airport arrival or a return home is the itinerary, including when the
+    trip itself was the earlier event. A meeting being gaveled in is the
+    calendar of that meeting. An emergency summons, a vote, and a new
+    agreement stay.
+    """
     if not title or re.search(r"합의|타결|체결|개최|서명|공동성명", title):
         return False
     if re.search(r"순방|개막", title) and re.search(r"대통령|정상", title):
         return True
     if re.search(r"정상회담|정상회의", title) and re.search(r"참석|일정|출발|열릴", title):
+        return True
+    if (re.search(r"도착|귀국", title) and re.search(r"대통령|공항", title)
+            and not re.search(r"사고|사망|해킹|지시|선포", title)):
+        return True
+    if (re.search(r"개의", title) and re.search(r"회의", title)
+            and not re.search(r"의결|가결|통과|부결|소집", title)):
         return True
     return False
 
@@ -1638,12 +1650,122 @@ def _person_and_act(title):
     return names, surnames, acts
 
 
+# Offices and bodies. A shared role is not a shared speaker.
+_OFFICE_ACTOR = re.compile(
+    r"(?:원장|대행|총장|장관|법원|지법|의원|위원장|위원|대통령|청장|특검|회의|대표회)$")
+_SIDE_PARTY = re.compile(r"([가-힣]{2,6})\s*측")
+_COIN_ASSET = (
+    ("btc", re.compile(r"비트코인|Bitcoin|\bBTC\b", re.I)),
+    ("eth", re.compile(r"이더리움|Ethereum|\bETH\b", re.I)),
+    ("xrp", re.compile(r"리플|\bXRP\b", re.I)),
+)
+_LEVEL_NUM = re.compile(
+    r"(\d+\s*만\s*\d{0,4}|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{4,}(?:\.\d+)?)\s*(?:달러|\$)?")
+_LEVEL_UP = re.compile(r"돌파|넘어|웃돌|재돌파")
+_LEVEL_DOWN = re.compile(r"붕괴|하회|깨졌|깨져|무너|밑돌")
+
+
+def _side_party(title):
+    """The named side issuing the briefing. 이름측 and 이름 측 are the same speaker."""
+    return {m.group(1) for m in _SIDE_PARTY.finditer(_norm_title(title))}
+
+
+def _actor_tokens(title):
+    """Hangul names long enough to be a speaker or a group. Offices stay out."""
+    out = set()
+    for w in named_entities(_norm_title(title)):
+        if not re.fullmatch(r"[가-힣]{3,8}", w):
+            continue
+        if w.endswith("측") and len(w) >= 4:
+            w = w[:-1]
+        if w in _CONTENT_STOP or w in _FOLLOW_STEM_STOP or _OFFICE_ACTOR.search(w):
+            continue
+        out.add(w)
+    return out
+
+
+def _norm_level_num(raw):
+    s = re.sub(r"[\s,]", "", raw or "")
+    m = re.fullmatch(r"(\d+)만(\d*)", s)
+    if m:
+        return str(int(m.group(1)) * 10000 + int(m.group(2) or 0))
+    if re.fullmatch(r"\d+(?:\.\d+)?", s):
+        return s
+    return None
+
+
+def _level_cross(title):
+    """The coin, the round level, and the direction. A new level is a new print."""
+    t = title or ""
+    asset = next((key for key, pat in _COIN_ASSET if pat.search(t)), None)
+    if not asset:
+        return None
+    up, down = bool(_LEVEL_UP.search(t)), bool(_LEVEL_DOWN.search(t))
+    if up == down:
+        return None
+    found = None
+    for m in _LEVEL_NUM.finditer(t):
+        level = _norm_level_num(m.group(1))
+        if level and (found is None or len(level) >= len(found)):
+            found = level
+    if not found:
+        return None
+    return (asset, found, "up" if up else "down")
+
+
+def _same_level_cross(a, b):
+    left, right = _level_cross(a), _level_cross(b)
+    return bool(left and left == right)
+
+
+def _same_march(a, b):
+    """The same street march, including a later start from the same gathering.
+
+    The verb alone is not enough. A price tape that says 행진 is a different use.
+    """
+    if not (re.search(r"행진", a or "") and re.search(r"행진", b or "")):
+        return False
+    if re.search(r"코스피|코스닥|비트코인|증시", a or "") or re.search(
+            r"코스피|코스닥|비트코인|증시", b or ""):
+        return False
+    if _same_group_act(a, b):
+        return True
+    left = _follow_stems(a) - {"행진", "도보행진", "교복행진"}
+    right = _follow_stems(b) - {"행진", "도보행진", "교복행진"}
+    same_place = bool(re.search(r"국회", a or "") and re.search(r"국회", b or ""))
+    if _stem_overlap(left, right) and (same_place or (_actor_tokens(a) & _actor_tokens(b))):
+        return True
+    return bool(same_place and re.search(r"탄핵", a or "") and re.search(r"탄핵", b or ""))
+
+
+def _later_bulletin(title, prev):
+    """A later bulletin of a matter the desk already stamped.
+
+    The first [속보] keeps the bonus when the earlier copy was not itself a bulletin.
+    """
+    if not _same_followup(title, prev):
+        return False
+    if soft_noise(prev) and not soft_noise(title):
+        return False
+    if _breaking_kw(title) and not _breaking_kw(prev):
+        return False
+    return True
+
+
+def _same_group_act(a, b):
+    """The same group repeating the same street action. A shared guest is not this."""
+    if not (_actor_tokens(a) & _actor_tokens(b)):
+        return False
+    return any(verb in (a or "") and verb in (b or "") for verb in ("행진", "집회", "농성", "시위"))
+
+
 def _same_followup(a, b):
     """Same subject and the same matter, after surname and market spelling differences.
 
     A later briefing, a later print of the same move, or the same person's same
     act. A different matter (an approval rating, another court's meeting, another
-    region's selloff) is not this.
+    region's selloff) is not this. The same side speaking twice, the same group
+    repeating a march, and the same coin crossing the same level are this too.
     """
     if not a or not b:
         return False
@@ -1671,6 +1793,14 @@ def _same_followup(a, b):
         n.startswith(s) for s in sur_a for n in names_b) or any(
         n.startswith(s) for s in sur_b for n in names_a)
     if same_person and (acts_a & acts_b):
+        return True
+    if _side_party(a) & _side_party(b):
+        return True
+    if _same_group_act(a, b):
+        return True
+    if _same_level_cross(a, b):
+        return True
+    if _same_march(a, b):
         return True
     return False
 
@@ -2029,12 +2159,23 @@ def stale_event(con, title, skip_id=None):
                 return True
     tag = stress_tag(title)
     pcts = set(re.findall(r"(\d+\.\d+)\s*%", title))
-    if tag not in _STALE_TAGS and not pcts:
+    level = _level_cross(title)
+    march = bool(re.search(r"행진", title or ""))
+    if tag not in _STALE_TAGS and not pcts and not level and not march:
         return False
     for prev in _older_titles(con, skip_id):
         if tag in _STALE_TAGS and stress_tag(prev) == tag:
             return True
         if pcts and pcts & set(re.findall(r"(\d+\.\d+)\s*%", prev or "")):
+            return True
+        # The same coin crossing the same level, or the same march continuing,
+        # is a reprint even after the 24-hour cluster window. The first bulletin
+        # stays when the earlier copy was not itself a bulletin.
+        if level and _same_level_cross(title, prev) and (
+                _breaking_kw(prev) or not _breaking_kw(title)):
+            return True
+        if march and _same_march(title, prev) and (
+                _breaking_kw(prev) or not _breaking_kw(title)):
             return True
     return False
 
@@ -2214,7 +2355,7 @@ def process(con, src, items, recent, stats):
         cs = [it["publisher"] or src["name"]]
         win = timedelta(hours=CFG["cluster_window_hours"])
         followup = any(
-            _same_followup(title, prev) and not (soft_noise(prev) and not soft_noise(title))
+            _later_bulletin(title, prev)
             for rec in recent if now() - rec[3] <= win
             for prev in [rec[10] if len(rec) > 10 else ""])
         sc, reason, age_h = score_item(r, src["weight"], kw, it["engagement"], 1, followup=followup)

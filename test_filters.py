@@ -1709,6 +1709,97 @@ def test_dec13_followup_drops_breaking_bonus():
     con.close()
 
 
+def test_dec27_repeat_briefing_and_itinerary_stay_under_scout():
+    """A second report of the same matter stays under 8. The first bulletin stays.
+
+    The same side speaking twice, the same group marching again, and the same
+    coin crossing the same level are repeats. An airport return and a meeting
+    being gaveled in are the itinerary. A departure, a summons, and a different
+    level stay.
+    """
+    march = "[속보] 총학 공동행동 “탄핵 반대…국회로 행진”"
+    march_again = "[속보] 공동행동 “탄핵은 자해행위…국회 행진”"
+    side = "[속보] 재단측, 대법원 재제청 관련 문서요청"
+    side_again = "[속보] 재단 측, 탄핵심판 입증계획 제출"
+    other_side = "[속보] 국회 측, 탄핵심판에 증인 신청"
+    level = "[속보] 비트코인 4만9000달러 돌파"
+    level_again = "[속보] 비트코인 4만9000달러 재돌파"
+    other_level = "[속보] 비트코인 5만달러 돌파"
+    street = "학생들, 탄핵 반대 행진…국회 앞 집결"
+    street_break = "[속보] 학생 400여명 국회 앞 행진…탄핵 반대"
+    street_later = "[속보] 국회 앞 모인 학생들, 당사로 행진 시작…탄핵 기각"
+    tape = "외국인 팔자 행진에 코스피 보유 비중 최저"
+
+    def scout(title, topic, cluster_n=4, followup=False):
+        got, kw = watcher.classify(title, topic)
+        row = {"title": title, "source": "T", "topic": got, "published": watcher.now().isoformat()}
+        return watcher.score_item(row, 2.0, kw, None, cluster_n, followup=followup)
+
+    assert watcher._same_followup(march, march_again)
+    assert watcher._same_followup(side, side_again)
+    assert not watcher._same_followup(side, other_side)
+    assert watcher._same_level_cross(level, level_again)
+    assert not watcher._same_level_cross(level, other_level)
+    assert watcher._same_march(street_break, street_later)
+    assert not watcher._same_march(street_later, tape)
+    assert watcher._later_bulletin(march_again, march)
+    assert not watcher._later_bulletin(street_break, street)
+
+    for title, topic in (
+        (march, "politics"), (side, "politics"), (level, "crypto"),
+        (street_break, "politics"), (other_level, "crypto"),
+        ("[속보] 김정은, 中텐진서 귀국길 오른듯…첫 국빈방중 마무리", "politics"),
+        ("[속보] 대법원장 권한대행 오늘 오전 긴급 대법관회의 소집", "politics"),
+    ):
+        assert not watcher.soft_noise(title), title
+        assert scout(title, topic)[0] >= 8, (title, scout(title, topic))
+
+    for title in (
+        "[속보] 대통령, 서울공항 도착…정상회담 마치고 귀국",
+        "[속보] 법관대표회의 임시회의 개의…입장 논의",
+        "[속보] 지법 전체판사회의 개의…대응 논의",
+    ):
+        assert watcher.soft_noise(title), title
+        assert scout(title, "politics")[0] <= 7.4, title
+
+    for title, topic in ((march_again, "politics"), (side_again, "politics"), (level_again, "crypto")):
+        sc, reason, _age = scout(title, topic, followup=True)
+        assert sc <= 7.4 and "breakingkw" not in reason, (title, sc, reason)
+
+    tmp = tempfile.mkdtemp()
+    watcher.DB_PATH = os.path.join(tmp, "watcher.db")
+    watcher.CAND = os.path.join(tmp, "c.jsonl")
+    watcher.BREAK_LOG = os.path.join(tmp, "b.log")
+    watcher.RUN_LOG = os.path.join(tmp, "r.log")
+    con = watcher.db()
+    recent, stats = [], {"new": 0, "merged": 0, "dup": 0, "too_old": 0, "breaking": 0, "noise": 0, "offtopic": 0}
+    pol = src("politics", name="GoogleNews-KR-Politics")
+    cry = src("crypto", name="GoogleNews-KR-Crypto")
+    watcher.process(con, pol, [item(street, url="https://ex.example/m0", publisher="M0", hours_ago=0.2)], recent, stats)
+    watcher.process(con, pol, [item(street_break, url="https://ex.example/m1", publisher="M1", hours_ago=0.2)], recent, stats)
+    kept = con.execute("SELECT title, score, reason FROM items WHERE title LIKE '%400여명%'").fetchone()
+    assert kept and kept[1] >= 8 and "followcap" not in kept[2], kept
+
+    watcher.process(con, pol, [item(side, url="https://ex.example/s0", publisher="S0", hours_ago=0.2)], recent, stats)
+    watcher.process(con, pol, [item(side_again, url="https://ex.example/s1", publisher="S1", hours_ago=0.2)], recent, stats)
+    side_rows = list(con.execute("SELECT title, score, reason FROM items WHERE title LIKE '%재단%'"))
+    assert any(score >= 8 and "문서요청" in title for title, score, _reason in side_rows), side_rows
+    assert all(score < 8 for title, score, _reason in side_rows if "입증계획" in title), side_rows
+
+    watcher.process(con, cry, [item(level, url="https://ex.example/b0", publisher="B0", hours_ago=0.2)], recent, stats)
+    first_level = con.execute("SELECT id, score FROM items WHERE title LIKE '%4만9000%'").fetchone()
+    assert first_level and first_level[1] >= 8, first_level
+    aged = (watcher.now() - timedelta(hours=40)).isoformat()
+    con.execute("UPDATE items SET first_seen=? WHERE id=?", (aged, first_level[0]))
+    for i, rec in enumerate(recent):
+        if rec[0] == first_level[0]:
+            recent[i] = (*rec[:3], rec[3] - timedelta(hours=40), *rec[4:])
+    watcher.process(con, cry, [item(level_again, url="https://ex.example/b1", publisher="B1", hours_ago=0.2)], recent, stats)
+    again = con.execute("SELECT score, reason FROM items WHERE title LIKE '%재돌파%'").fetchone()
+    assert again and again[0] <= 7.4, again
+    con.close()
+
+
 if __name__ == "__main__":
     test_hangul_false_friends()
     test_relevance_gates()
@@ -1732,4 +1823,5 @@ if __name__ == "__main__":
     test_nov28_columns_and_visits_stay_under_scout()
     test_dec6_same_tape_and_columns_stay_under_scout()
     test_dec13_followup_drops_breaking_bonus()
+    test_dec27_repeat_briefing_and_itinerary_stay_under_scout()
     print("ok")
